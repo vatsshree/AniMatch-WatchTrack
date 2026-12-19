@@ -73,7 +73,7 @@ export interface MovieSearchResult {
 
 export interface ReverseDiscoveryResponse {
   source: {
-    mode: 'indexed-movie' | 'wikidata-wikipedia' | 'topic';
+    mode: 'tmdb' | 'indexed-movie' | 'wikidata-wikipedia' | 'topic';
     id?: number;
     mediaType?: 'movie' | 'tv';
     title: string;
