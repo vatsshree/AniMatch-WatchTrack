@@ -1,0 +1,158 @@
+@media (max-width: 768px) {
+
+  /* General spacing */
+  .container {
+    padding-inline: 18px;
+    box-sizing: border-box;
+  }
+
+  /* Navbar */
+  .navbar__inner {
+    flex-direction: column;
+    height: auto;
+    padding-block: 14px;
+    gap: 12px;
+  }
+
+  .navbar__logo {
+    font-size: 1.8rem;
+  }
+
+  .navbar__links {
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+  }
+
+  .navbar__link {
+    font-size: 0.8rem;
+    white-space: nowrap;
+  }
+
+  /* Landing page */
+  .hero {
+    min-height: auto;
+    padding: 36px 0;
+  }
+
+  .hero__grid {
+    grid-template-columns: minmax(0, 1fr);
+    text-align: center;
+    gap: 32px;
+  }
+
+  .hero__title {
+    font-size: clamp(2.5rem, 11vw, 4rem);
+    white-space: normal;
+    line-height: 1;
+    margin-bottom: 18px;
+  }
+
+  .hero__subtitle {
+    font-size: 0.95rem;
+    line-height: 1.5;
+    margin-inline: auto;
+  }
+
+  /* Landing page drawings */
+  .hero__art {
+    justify-content: center;
+    min-height: auto;
+    transform: none;
+    padding: 16px 0;
+  }
+
+  .art-panel {
+    width: 48%;
+  }
+
+  .art-panel--left {
+    transform: translateX(12px) rotate(-6deg);
+  }
+
+  .art-panel--right {
+    transform: translateX(-12px) rotate(5deg);
+  }
+
+  /* Banner for all three tabs */
+  .banner {
+    height: auto;
+    min-height: 220px;
+    border-radius: 18px;
+    margin-bottom: 26px;
+  }
+
+  .banner__content {
+    max-width: 100%;
+    padding: 24px 18px;
+    box-sizing: border-box;
+  }
+
+  .banner__title {
+    font-size: clamp(1.8rem, 7vw, 2.6rem);
+    line-height: 1.05;
+  }
+
+  .banner__subtitle {
+    font-size: 0.85rem;
+    line-height: 1.5;
+  }
+
+  .banner__art {
+    width: 75%;
+    opacity: 0.35;
+  }
+
+  /* Search, instructions and videos */
+  .search-header,
+  .steps-grid,
+  .video-grid,
+  .paths__grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
+  }
+
+  .search-header {
+    margin-bottom: 28px;
+  }
+
+  /* Recommendation cards */
+  .results-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .anime-card {
+    min-width: 0;
+  }
+
+  .anime-card__poster {
+    aspect-ratio: 2 / 3;
+  }
+
+}
+
+/* Smaller phones */
+@media (max-width: 380px) {
+
+  .container {
+    padding-inline: 14px;
+  }
+
+  .navbar__links {
+    gap: 8px 12px;
+  }
+
+  .navbar__link {
+    font-size: 0.75rem;
+  }
+
+  .hero__title {
+    font-size: 2.4rem;
+  }
+
+  .results-grid {
+    gap: 10px;
+  }
+
+}

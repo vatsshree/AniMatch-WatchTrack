@@ -3,6 +3,7 @@ import './styles/reference/base.css';
 import './styles/reference/home.css';
 import './styles/reference/tabs.css';
 import './styles/reference/video.css';
+import './styles/reference/mobile.css';
 import { renderNavbar, type PageRoute } from './components/navbar';
 import { mountAnimePage } from './pages/anime';
 import { mountBeyondPage } from './pages/beyond';
