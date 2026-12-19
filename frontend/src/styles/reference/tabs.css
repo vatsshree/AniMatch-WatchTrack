@@ -524,9 +524,9 @@ body.theme-reverse {
 
 /* ========== 7. RESULTS GRID (4 / 2 / 1 columns) ========== */
 .results-grid {
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    gap: 24px;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 25px;
 }
 
 .anime-card {
@@ -549,7 +549,7 @@ body.theme-reverse {
 /* 2:3 Poster */
 .anime-card__poster {
     position: relative;
-    aspect-ratio: 2 / 3;
+    aspect-ratio: 2/2.2;
     background: linear-gradient(145deg, var(--accent-2), #1e1b4b);
     overflow: hidden;
 }
@@ -762,4 +762,27 @@ body.theme-reverse {
     .results-grid {
         grid-template-columns: 1fr;
     }
+}
+
+.banner {
+  transition: border-color 0.35s ease,
+              box-shadow 0.35s ease;
+}
+
+.banner__art img {
+  transition: transform 0.5s ease,
+              filter 0.5s ease;
+}
+
+.banner:hover {
+  border-color: var(--accent);
+
+  box-shadow:
+    0 0 15px color-mix(in srgb, var(--accent) 35%, transparent),
+    0 0 40px color-mix(in srgb, var(--accent) 20%, transparent);
+}
+
+.banner:hover .banner__art img {
+  transform: scale(1.04);
+  filter: brightness(1.2);
 }
