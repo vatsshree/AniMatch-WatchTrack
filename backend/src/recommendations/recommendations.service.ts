@@ -2,6 +2,8 @@ import {
   BadRequestException,
   Injectable,
   NotFoundException,
+  ServiceUnavailableException,
+  UnprocessableEntityException,
 } from '@nestjs/common';
 import { AnimeService } from '../anime/anime.service';
 import {
@@ -42,44 +44,61 @@ export class RecommendationsService {
     const savedAnime = catalog.metadata.items.find(
       (item) => item.id === animeId,
     );
-    if (savedAnime?.synopsisRow !== undefined) {
-      return {
-        anime: savedAnime,
-        synopsisVector: this.storageService.getVectorAtRow(
-          catalog.vectors,
-          savedAnime.synopsisRow,
-          catalog.metadata.dimension,
-        ),
-        themeVector:
-          savedAnime.themeRow !== undefined
-            ? this.storageService.getVectorAtRow(
-                catalog.vectors,
-                savedAnime.themeRow,
-                catalog.metadata.dimension,
-              )
-            : undefined,
-        textSource: 'saved-index',
-      };
-    }
+    const savedSeed = (): AnimeSeed | null =>
+      savedAnime?.synopsisRow === undefined
+        ? null
+        : {
+            anime: savedAnime,
+            synopsisVector: this.storageService.getVectorAtRow(
+              catalog.vectors,
+              savedAnime.synopsisRow,
+              catalog.metadata.dimension,
+            ),
+            themeVector:
+              savedAnime.themeRow !== undefined
+                ? this.storageService.getVectorAtRow(
+                    catalog.vectors,
+                    savedAnime.themeRow,
+                    catalog.metadata.dimension,
+                  )
+                : undefined,
+            textSource: 'saved-index',
+          };
 
-    const resolved = await this.animeService.resolveAnimeInput(animeId);
-    if (!resolved) {
-      throw new NotFoundException(
-        `Anime with AniList ID ${animeId} was not found.`,
+    try {
+      const liveAnime = await this.animeService.getAnimeById(animeId);
+      if (!liveAnime) {
+        const saved = savedSeed();
+        if (saved) return saved;
+        throw new NotFoundException(
+          `Anime with AniList ID ${animeId} was not found.`,
+        );
+      }
+
+      const resolved = await this.animeService.resolveAnimeInput(
+        animeId,
+        liveAnime,
       );
-    }
+      if (!resolved) {
+        throw new NotFoundException(
+          `Anime with AniList ID ${animeId} was not found.`,
+        );
+      }
 
-    const texts = [resolved.synopsisText];
-    if (resolved.themeText) {
-      texts.push(resolved.themeText);
+      const texts = [resolved.synopsisText];
+      if (resolved.themeText) texts.push(resolved.themeText);
+      const vectors = await this.embeddingsService.embedBatch(texts);
+      return {
+        anime: resolved.anime,
+        synopsisVector: vectors[0],
+        themeVector: resolved.themeText ? vectors[1] : undefined,
+        textSource: resolved.textSource,
+      };
+    } catch (error) {
+      const saved = savedSeed();
+      if (saved) return saved;
+      throw error;
     }
-    const vectors = await this.embeddingsService.embedBatch(texts);
-    return {
-      anime: resolved.anime,
-      synopsisVector: vectors[0],
-      themeVector: resolved.themeText ? vectors[1] : undefined,
-      textSource: resolved.textSource,
-    };
   }
 
   async getSimilarAnime(
@@ -101,30 +120,30 @@ export class RecommendationsService {
       limit,
     });
 
-    const missingCoverIds = matches
-      .filter((match) => !match.item.coverImage)
-      .map((match) => match.item.id);
-    if (!seed.anime.coverImage) {
-      missingCoverIds.push(seed.anime.id);
-    }
-    const covers =
-      await this.animeService.fetchCoverImagesByIds(missingCoverIds);
+    const metadata = await this.animeService.fetchAnimeMetadataByIds(
+      matches.map((match) => match.item.id),
+    );
 
     return {
       source: {
         id: seed.anime.id,
         title: seed.anime.title,
-        coverImage: seed.anime.coverImage ?? covers.get(seed.anime.id) ?? null,
+        coverImage: seed.anime.coverImage,
         genres: seed.anime.genres,
         textSource: seed.textSource,
       },
-      recommendations: matches.map((match) => ({
-        id: match.item.id,
-        title: match.item.title,
-        coverImage: match.item.coverImage ?? covers.get(match.item.id) ?? null,
-        genres: match.item.genres,
-        score: Number(match.score.toFixed(4)),
-      })),
+      recommendations: matches.map((match) => {
+        const liveMetadata = metadata.get(match.item.id);
+        const liveGenres = liveMetadata?.genres.filter(Boolean) ?? [];
+        return {
+          id: match.item.id,
+          title: match.item.title,
+          coverImage:
+            match.item.coverImage ?? liveMetadata?.coverImage ?? null,
+          genres: liveGenres.length > 0 ? liveGenres : match.item.genres,
+          score: Number(match.score.toFixed(4)),
+        };
+      }),
     };
   }
 
@@ -190,65 +209,81 @@ export class RecommendationsService {
     let sourceSynopsis: Float32Array;
     let sourceTheme: Float32Array | undefined;
     let sourceInfo: {
-      mode: 'indexed-movie' | 'wikidata-wikipedia' | 'topic';
+      mode: 'tmdb' | 'indexed-movie' | 'wikidata-wikipedia' | 'topic';
       id?: number;
       mediaType?: 'movie' | 'tv';
       title: string;
     };
 
     if (movieId !== undefined) {
-      const movieCatalog = this.storageService.tryLoadCatalog<MovieRecord>(
-        'movies',
-        model,
-      );
-      const indexedMovie =
-        mediaType === 'movie'
-          ? movieCatalog?.metadata.items.find((movie) => movie.id === movieId)
-          : undefined;
-
-      if (
-        indexedMovie &&
-        movieCatalog &&
-        indexedMovie.synopsisRow !== undefined
-      ) {
-        sourceSynopsis = this.storageService.getVectorAtRow(
-          movieCatalog.vectors,
-          indexedMovie.synopsisRow,
-          movieCatalog.metadata.dimension,
-        );
-        sourceTheme =
-          indexedMovie.themeRow !== undefined
-            ? this.storageService.getVectorAtRow(
-                movieCatalog.vectors,
-                indexedMovie.themeRow,
-                movieCatalog.metadata.dimension,
-              )
-            : undefined;
-        sourceInfo = {
-          mode: 'indexed-movie',
-          id: indexedMovie.id,
-          mediaType: 'movie',
-          title: indexedMovie.title,
-        };
-      } else {
-        const resolved =
-          await this.moviesService.resolvePlotFromWikidataWikipedia(
-            movieId,
-            mediaType,
-          );
-        sourceSynopsis = await this.embeddingsService.embedText(resolved.plot);
-        if (resolved.genres.length > 0) {
-          sourceTheme = await this.embeddingsService.embedText(
-            resolved.genres.join(', '),
-          );
-        }
-        sourceInfo = {
-          mode: 'wikidata-wikipedia',
-          id: movieId,
+      let tmdbDetails:
+        | { title: string; overview: string; genres: string[] }
+        | undefined;
+      let tmdbError: unknown;
+      try {
+        tmdbDetails = await this.moviesService.getMediaDetails(
+          movieId,
           mediaType,
-          title: resolved.title,
-        };
+        );
+      } catch (error) {
+        tmdbError = error;
       }
+
+      let title = tmdbDetails?.title ?? `${mediaType} ${movieId}`;
+      let synopsisText = tmdbDetails?.overview ?? '';
+      let genres = tmdbDetails?.genres ?? [];
+      let sourceMode: 'tmdb' | 'wikidata-wikipedia' = tmdbDetails?.overview
+        ? 'tmdb'
+        : 'wikidata-wikipedia';
+
+      if (!synopsisText) {
+        try {
+          const wikipedia =
+            await this.moviesService.resolvePlotFromWikidataWikipedia(
+              movieId,
+              mediaType,
+            );
+          synopsisText = wikipedia.plot.trim();
+          if (genres.length === 0) {
+            genres = wikipedia.genres;
+          }
+          if (!tmdbDetails) {
+            title = wikipedia.title;
+          }
+          sourceMode = 'wikidata-wikipedia';
+        } catch (error) {
+          if (genres.length === 0) {
+            if (!tmdbDetails && tmdbError) {
+              throw new ServiceUnavailableException(
+                `TMDB details and the Wikidata/Wikipedia fallback were unavailable for ${mediaType} ID ${movieId}.`,
+              );
+            }
+            throw new UnprocessableEntityException(
+              `No usable TMDB overview or Wikidata/Wikipedia description or themes are available for ${title}.`,
+            );
+          }
+          sourceMode = 'tmdb';
+        }
+      }
+
+      const themeText = genres.filter(Boolean).join(', ');
+      if (!synopsisText && !themeText) {
+        throw new UnprocessableEntityException(
+          `No usable description or themes are available for ${title}.`,
+        );
+      }
+
+      const texts = [synopsisText || `Genres: ${themeText}`];
+      if (themeText) texts.push(themeText);
+      const vectors = await this.embeddingsService.embedBatch(texts);
+      sourceSynopsis = vectors[0];
+      sourceTheme = themeText ? vectors[1] : undefined;
+      sourceInfo = {
+        mode: sourceMode,
+        id: movieId,
+        mediaType,
+        title,
+      };
     } else if (topic && topic.trim()) {
       const cleanTopic = topic.trim();
       sourceSynopsis = await this.embeddingsService.embedText(cleanTopic);
@@ -269,21 +304,24 @@ export class RecommendationsService {
       limit,
     });
 
-    const missingCoverIds = matches
-      .filter((match) => !match.item.coverImage)
-      .map((match) => match.item.id);
-    const covers =
-      await this.animeService.fetchCoverImagesByIds(missingCoverIds);
+    const metadata = await this.animeService.fetchAnimeMetadataByIds(
+      matches.map((match) => match.item.id),
+    );
 
     return {
       source: sourceInfo,
-      recommendations: matches.map((match) => ({
-        id: match.item.id,
-        title: match.item.title,
-        coverImage: match.item.coverImage ?? covers.get(match.item.id) ?? null,
-        genres: match.item.genres,
-        score: Number(match.score.toFixed(4)),
-      })),
+      recommendations: matches.map((match) => {
+        const liveMetadata = metadata.get(match.item.id);
+        const liveGenres = liveMetadata?.genres.filter(Boolean) ?? [];
+        return {
+          id: match.item.id,
+          title: match.item.title,
+          coverImage:
+            match.item.coverImage ?? liveMetadata?.coverImage ?? null,
+          genres: liveGenres.length > 0 ? liveGenres : match.item.genres,
+          score: Number(match.score.toFixed(4)),
+        };
+      }),
     };
   }
 }

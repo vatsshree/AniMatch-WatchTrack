@@ -27,9 +27,7 @@ describe('RecommendationsService', () => {
     metadata: CatalogMetadata<MovieRecord>;
     vectors: Float32Array;
   };
-  let movieCatalogAvailable: boolean;
   let catalogLoadCalls: CatalogType[];
-  let optionalCatalogLoadCalls: CatalogType[];
   let storage: StorageService;
   let embeddings: {
     getModelName: jest.Mock<string, []>;
@@ -37,10 +35,12 @@ describe('RecommendationsService', () => {
     embedText: jest.Mock<Promise<Float32Array>, [string]>;
   };
   let anime: {
+    getAnimeById: jest.Mock;
     resolveAnimeInput: jest.Mock;
-    fetchCoverImagesByIds: jest.Mock<Promise<Map<number, string>>, [number[]]>;
+    fetchAnimeMetadataByIds: jest.Mock;
   };
   let movies: {
+    getMediaDetails: jest.Mock;
     resolvePlotFromWikidataWikipedia: jest.Mock;
     fetchPosterPathsByIds: jest.Mock<Promise<Map<number, string>>, [number[]]>;
   };
@@ -111,22 +111,11 @@ describe('RecommendationsService', () => {
       metadata: makeCatalog(movieItems),
       vectors: movieVectors,
     };
-    movieCatalogAvailable = true;
     catalogLoadCalls = [];
-    optionalCatalogLoadCalls = [];
 
     storage = {
       loadCatalog: <T>(type: CatalogType) => {
         catalogLoadCalls.push(type);
-        const catalog = type === 'anime' ? animeCatalog : movieCatalog;
-        return {
-          metadata: catalog.metadata as unknown as CatalogMetadata<T>,
-          vectors: catalog.vectors,
-        };
-      },
-      tryLoadCatalog: <T>(type: CatalogType) => {
-        optionalCatalogLoadCalls.push(type);
-        if (type === 'movies' && !movieCatalogAvailable) return null;
         const catalog = type === 'anime' ? animeCatalog : movieCatalog;
         return {
           metadata: catalog.metadata as unknown as CatalogMetadata<T>,
@@ -148,12 +137,48 @@ describe('RecommendationsService', () => {
       embedText: jest.fn(() => Promise.resolve(unitVector(0))),
     };
     anime = {
-      resolveAnimeInput: jest.fn(),
-      fetchCoverImagesByIds: jest.fn(() =>
-        Promise.resolve(new Map<number, string>()),
+      getAnimeById: jest.fn(() =>
+        Promise.resolve({
+          id: 20,
+          title: 'Naruto Live',
+          description: 'Live AniList synopsis for Naruto.',
+          genres: ['Action'],
+          tags: ['Ninja'],
+          coverImage: 'live-naruto-cover',
+          rating: null,
+          studio: null,
+        }),
+      ),
+      resolveAnimeInput: jest.fn((_id: number, liveAnime: AnimeRecord) =>
+        Promise.resolve({
+          anime: liveAnime,
+          synopsisText: liveAnime.description,
+          themeText: [...liveAnime.genres, ...liveAnime.tags].join(', '),
+          textSource: 'anilist-description',
+        }),
+      ),
+      fetchAnimeMetadataByIds: jest.fn(() =>
+        Promise.resolve(
+          new Map([
+            [
+              1535,
+              {
+                coverImage: 'live-death-note-cover',
+                genres: ['Psychological', 'Thriller'],
+              },
+            ],
+          ]),
+        ),
       ),
     };
     movies = {
+      getMediaDetails: jest.fn(() =>
+        Promise.resolve({
+          title: 'TMDB selected movie',
+          overview: 'A detailed synopsis from TMDB.',
+          genres: ['Drama'],
+        }),
+      ),
       resolvePlotFromWikidataWikipedia: jest.fn(() =>
         Promise.resolve({
           title: 'Selected movie',
@@ -174,45 +199,88 @@ describe('RecommendationsService', () => {
     );
   });
 
-  it('reuses the indexed Naruto vectors without requesting an embedding', async () => {
+  it('prefers live AniList metadata for indexed anime and embeds it', async () => {
     const result = await service.getSimilarAnime(20, 1);
 
     expect(result.source.id).toBe(20);
-    expect(result.source.textSource).toBe('saved-index');
+    expect(result.source.title).toBe('Naruto Live');
+    expect(result.source.textSource).toBe('anilist-description');
     expect(result.recommendations).toHaveLength(1);
-    expect(embeddings.embedBatch).not.toHaveBeenCalled();
+    expect(anime.getAnimeById).toHaveBeenCalledTimes(1);
+    expect(anime.resolveAnimeInput).toHaveBeenCalledWith(
+      20,
+      expect.objectContaining({ title: 'Naruto Live' }),
+    );
+    expect(embeddings.embedBatch).toHaveBeenCalledWith([
+      'Live AniList synopsis for Naruto.',
+      'Action, Ninja',
+    ]);
+    expect(result.recommendations[0]).toMatchObject({
+      coverImage: 'live-death-note-cover',
+      genres: ['Psychological', 'Thriller'],
+    });
   });
 
   it('embeds an unindexed anime by its exact AniList ID and ranks saved candidates', async () => {
+    const liveAnime: AnimeRecord = {
+      id: 97940,
+      title: 'Black Clover',
+      description: 'A story about a boy born without magic.',
+      genres: ['Action', 'Fantasy'],
+      tags: ['Magic'],
+      coverImage: null,
+      rating: 8.0,
+      studio: null,
+    };
+    anime.getAnimeById.mockResolvedValue(liveAnime);
     anime.resolveAnimeInput.mockResolvedValue({
-      anime: {
-        id: 97940,
-        title: 'Black Clover',
-        description: 'A story about a boy born without magic.',
-        genres: ['Action', 'Fantasy'],
-        tags: ['Magic'],
-        coverImage: null,
-        rating: 8.0,
-        studio: null,
-      },
-      synopsisText: 'Black Clover synopsis from Wikipedia.',
+      anime: liveAnime,
+      synopsisText: 'A story about a boy born without magic.',
       themeText: 'Action, Fantasy, Magic',
-      textSource: 'wikipedia',
+      textSource: 'anilist-description',
     });
 
     const result = await service.getSimilarAnime(97940, 1);
 
-    expect(anime.resolveAnimeInput).toHaveBeenCalledWith(97940);
+    expect(anime.getAnimeById).toHaveBeenCalledTimes(1);
+    expect(anime.resolveAnimeInput).toHaveBeenCalledWith(97940, liveAnime);
     expect(embeddings.embedBatch).toHaveBeenCalledWith([
-      'Black Clover synopsis from Wikipedia.',
+      'A story about a boy born without magic.',
       'Action, Fantasy, Magic',
     ]);
     expect(result.source.id).toBe(97940);
-    expect(result.source.textSource).toBe('wikipedia');
+    expect(result.source.textSource).toBe('anilist-description');
     expect(result.recommendations).toHaveLength(1);
   });
 
-  it('returns an explicit no-usable-text failure for a valid special', async () => {
+  it('falls back to indexed vectors when live metadata lookup fails', async () => {
+    anime.getAnimeById.mockRejectedValue(new Error('AniList unavailable'));
+
+    const result = await service.getSimilarAnime(20, 1);
+
+    expect(result.source.textSource).toBe('saved-index');
+    expect(embeddings.embedBatch).not.toHaveBeenCalled();
+  });
+
+  it('falls back to indexed vectors when live embedding generation fails', async () => {
+    embeddings.embedBatch.mockRejectedValue(new Error('Cloudflare unavailable'));
+
+    const result = await service.getSimilarAnime(20, 1);
+
+    expect(result.source.textSource).toBe('saved-index');
+  });
+
+  it('returns an explicit no-usable-text failure for an unindexed special', async () => {
+    anime.getAnimeById.mockResolvedValue({
+      id: 87528,
+      title: 'Special',
+      description: '',
+      genres: [],
+      tags: [],
+      coverImage: null,
+      rating: null,
+      studio: null,
+    });
     anime.resolveAnimeInput.mockRejectedValue(
       new UnprocessableEntityException(
         'No usable story or theme text is available.',
@@ -226,7 +294,7 @@ describe('RecommendationsService', () => {
   });
 
   it('distinguishes an invalid AniList ID from a valid title without text', async () => {
-    anime.resolveAnimeInput.mockResolvedValue(null);
+    anime.getAnimeById.mockResolvedValue(null);
 
     await expect(service.getSimilarAnime(99999999)).rejects.toThrow(
       NotFoundException,
@@ -234,53 +302,129 @@ describe('RecommendationsService', () => {
   });
 
   it('uses the same live anime seed path for Beyond Anime movie recommendations', async () => {
+    const liveAnime: AnimeRecord = {
+      id: 97940,
+      title: 'Black Clover',
+      description: 'Live synopsis',
+      genres: ['Action'],
+      tags: [],
+      coverImage: null,
+      rating: null,
+      studio: null,
+    };
+    anime.getAnimeById.mockResolvedValue(liveAnime);
     anime.resolveAnimeInput.mockResolvedValue({
-      anime: {
-        id: 97940,
-        title: 'Black Clover',
-        description: 'Live synopsis',
-        genres: ['Action'],
-        tags: [],
-        coverImage: null,
-        rating: null,
-        studio: null,
-      },
+      anime: liveAnime,
       synopsisText: 'Live synopsis',
       textSource: 'anilist-description',
     });
 
     const result = await service.getBeyondAnime(97940, 1);
 
-    expect(anime.resolveAnimeInput).toHaveBeenCalledWith(97940);
+    expect(anime.getAnimeById).toHaveBeenCalledTimes(1);
+    expect(anime.resolveAnimeInput).toHaveBeenCalledWith(97940, liveAnime);
     expect(result.source.textSource).toBe('anilist-description');
     expect(result.movies).toHaveLength(1);
   });
 
-  it('resolves movie Reverse Discovery without loading the movie catalog', async () => {
-    movieCatalogAvailable = false;
-
+  it('uses live TMDB details before movie catalog or Wikipedia data', async () => {
     const result = await service.reverseDiscovery({ movieId: 123, limit: 1 });
 
     expect(catalogLoadCalls).toEqual(['anime']);
-    expect(optionalCatalogLoadCalls).toEqual(['movies']);
-    expect(movies.resolvePlotFromWikidataWikipedia).toHaveBeenCalledWith(
+    expect(movies.getMediaDetails).toHaveBeenCalledWith(
       123,
       'movie',
     );
-    expect(result.source.mode).toBe('wikidata-wikipedia');
+    expect(movies.resolvePlotFromWikidataWikipedia).not.toHaveBeenCalled();
+    expect(embeddings.embedBatch).toHaveBeenCalledWith([
+      'A detailed synopsis from TMDB.',
+      'Drama',
+    ]);
+    expect(result.source).toMatchObject({
+      mode: 'tmdb',
+      title: 'TMDB selected movie',
+    });
     expect(result.recommendations).toHaveLength(1);
   });
 
-  it('resolves topic Reverse Discovery without loading the movie catalog', async () => {
-    movieCatalogAvailable = false;
+  it('uses Wikipedia description when TMDB has no overview and keeps TMDB genres', async () => {
+    movies.getMediaDetails.mockResolvedValue({
+      title: 'TMDB selected movie',
+      overview: '',
+      genres: ['TMDB Drama'],
+    });
+    movies.resolvePlotFromWikidataWikipedia.mockResolvedValue({
+      title: 'Wikipedia title',
+      plot: 'A fallback description from Wikipedia.',
+      genres: ['Wikipedia genre'],
+    });
 
+    const result = await service.reverseDiscovery({
+      movieId: 123,
+      mediaType: 'tv',
+      limit: 1,
+    });
+
+    expect(movies.getMediaDetails).toHaveBeenCalledWith(123, 'tv');
+    expect(movies.resolvePlotFromWikidataWikipedia).toHaveBeenCalledWith(
+      123,
+      'tv',
+    );
+    expect(embeddings.embedBatch).toHaveBeenCalledWith([
+      'A fallback description from Wikipedia.',
+      'TMDB Drama',
+    ]);
+    expect(result.source).toMatchObject({
+      mode: 'wikidata-wikipedia',
+      mediaType: 'tv',
+      title: 'TMDB selected movie',
+    });
+  });
+
+  it('uses available genres when both TMDB and Wikipedia lack a description', async () => {
+    movies.getMediaDetails.mockResolvedValue({
+      title: 'TMDB selected movie',
+      overview: '',
+      genres: ['Drama'],
+    });
+    movies.resolvePlotFromWikidataWikipedia.mockRejectedValue(
+      new Error('Wikipedia is unavailable'),
+    );
+
+    const result = await service.reverseDiscovery({ movieId: 123, limit: 1 });
+
+    expect(embeddings.embedBatch).toHaveBeenCalledWith([
+      'Genres: Drama',
+      'Drama',
+    ]);
+    expect(result.recommendations).toHaveLength(1);
+  });
+
+  it('returns a clear error when no description or themes can be resolved', async () => {
+    movies.getMediaDetails.mockResolvedValue({
+      title: 'TMDB selected movie',
+      overview: '',
+      genres: [],
+    });
+    movies.resolvePlotFromWikidataWikipedia.mockResolvedValue({
+      title: 'TMDB selected movie',
+      plot: '',
+      genres: [],
+    });
+
+    await expect(
+      service.reverseDiscovery({ movieId: 123, limit: 1 }),
+    ).rejects.toThrow(UnprocessableEntityException);
+    expect(embeddings.embedBatch).not.toHaveBeenCalled();
+  });
+
+  it('resolves topic Reverse Discovery without loading the movie catalog', async () => {
     const result = await service.reverseDiscovery({
       topic: 'space exploration',
       limit: 1,
     });
 
     expect(catalogLoadCalls).toEqual(['anime']);
-    expect(optionalCatalogLoadCalls).toEqual([]);
     expect(embeddings.embedText).toHaveBeenCalledWith('space exploration');
     expect(result.source.mode).toBe('topic');
     expect(result.recommendations).toHaveLength(1);
@@ -315,6 +459,13 @@ describe('RecommendationsService', () => {
         embedBatch: jest.fn(() => Promise.resolve([unitVector(0)])),
       };
       const localMovies = {
+        getMediaDetails: jest.fn(() =>
+          Promise.resolve({
+            title: 'Selected film',
+            overview: 'A TMDB description for this test.',
+            genres: ['Drama'],
+          }),
+        ),
         resolvePlotFromWikidataWikipedia: jest.fn(() =>
           Promise.resolve({
             title: 'Selected film',
@@ -324,8 +475,10 @@ describe('RecommendationsService', () => {
         ),
       };
       const localAnime = {
-        fetchCoverImagesByIds: jest.fn(() =>
-          Promise.resolve(new Map<number, string>()),
+        getAnimeById: jest.fn(),
+        resolveAnimeInput: jest.fn(),
+        fetchAnimeMetadataByIds: jest.fn(() =>
+          Promise.resolve(new Map()),
         ),
       };
       const localService = new RecommendationsService(
@@ -346,7 +499,7 @@ describe('RecommendationsService', () => {
         limit: 1,
       });
 
-      expect(movieResult.source.mode).toBe('wikidata-wikipedia');
+      expect(movieResult.source.mode).toBe('tmdb');
       expect(topicResult.source.mode).toBe('topic');
       expect(movieResult.recommendations).toHaveLength(1);
       expect(topicResult.recommendations).toHaveLength(1);

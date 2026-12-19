@@ -56,6 +56,7 @@ interface AniListPageResponse {
         coverImage: {
           large: string | null;
         } | null;
+        genres?: string[] | null;
       }>;
     };
   };
@@ -145,6 +146,7 @@ const ANILIST_BY_IDS_QUERY = `
         coverImage {
           large
         }
+        genres
       }
     }
   }
@@ -152,15 +154,29 @@ const ANILIST_BY_IDS_QUERY = `
 
 @Injectable()
 export class AnimeService {
-  async resolveAnimeInput(animeId: number): Promise<{
+  async resolveAnimeInput(
+    animeId: number,
+    knownAnime?: AnimeRecord,
+  ): Promise<{
     anime: AnimeRecord;
     synopsisText: string;
     themeText?: string;
     textSource: 'wikipedia' | 'anilist-description' | 'anilist-themes';
   } | null> {
-    const anime = await this.getAnimeById(animeId);
+    const anime = knownAnime ?? (await this.getAnimeById(animeId));
     if (!anime) {
       return null;
+    }
+
+    const themeText =
+      [...anime.genres, ...anime.tags].filter(Boolean).join(', ') || undefined;
+    if (anime.description.length >= 40) {
+      return {
+        anime,
+        synopsisText: anime.description,
+        themeText,
+        textSource: 'anilist-description',
+      };
     }
 
     let wikipediaText: string | null = null;
@@ -171,23 +187,12 @@ export class AnimeService {
       wikipediaFailure = error;
     }
 
-    const themeText =
-      [...anime.genres, ...anime.tags].filter(Boolean).join(', ') || undefined;
     if (wikipediaText) {
       return {
         anime,
         synopsisText: wikipediaText,
         themeText,
         textSource: 'wikipedia',
-      };
-    }
-
-    if (anime.description.length >= 40) {
-      return {
-        anime,
-        synopsisText: anime.description,
-        themeText,
-        textSource: 'anilist-description',
       };
     }
 
@@ -339,8 +344,13 @@ LIMIT 1
     return !page?.missing && extract && extract.length >= 40 ? extract : null;
   }
 
-  async fetchCoverImagesByIds(ids: number[]): Promise<Map<number, string>> {
-    const map = new Map<number, string>();
+  async fetchAnimeMetadataByIds(
+    ids: number[],
+  ): Promise<Map<number, { coverImage: string | null; genres: string[] }>> {
+    const map = new Map<
+      number,
+      { coverImage: string | null; genres: string[] }
+    >();
     if (ids.length === 0) return map;
 
     try {
@@ -359,9 +369,13 @@ LIMIT 1
 
       if (!response.ok) return map;
       const payload = (await response.json()) as AniListPageResponse;
+      if (payload.errors?.length) return map;
       for (const item of payload.data?.Page?.media ?? []) {
-        if (item.id && item.coverImage?.large) {
-          map.set(item.id, item.coverImage.large);
+        if (item.id) {
+          map.set(item.id, {
+            coverImage: item.coverImage?.large ?? null,
+            genres: item.genres ?? [],
+          });
         }
       }
     } catch {

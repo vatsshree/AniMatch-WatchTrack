@@ -21,6 +21,29 @@ describe('AnimeService', () => {
     expect(service).toBeDefined();
   });
 
+  it('uses supplied live AniList metadata without requesting the title again', async () => {
+    const fetch = jest.spyOn(globalThis, 'fetch');
+    const anime = {
+      id: 20,
+      title: 'Naruto',
+      description: 'A cleaned AniList synopsis with sufficient detail.',
+      genres: ['Action'],
+      tags: ['Ninja'],
+      coverImage: null,
+      rating: null,
+      studio: null,
+    };
+
+    const result = await service.resolveAnimeInput(20, anime);
+
+    expect(fetch).not.toHaveBeenCalled();
+    expect(result).toMatchObject({
+      synopsisText: anime.description,
+      themeText: 'Action, Ninja',
+      textSource: 'anilist-description',
+    });
+  });
+
   it('uses the exact AniList ID and reports a valid special with no usable text', async () => {
     const fetch = jest.spyOn(globalThis, 'fetch');
     fetch
@@ -133,5 +156,46 @@ describe('AnimeService', () => {
     );
 
     await expect(service.resolveAnimeInput(99999999)).resolves.toBeNull();
+  });
+
+  it('retrieves recommendation covers and genres in one batched AniList request', async () => {
+    const fetch = jest.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          data: {
+            Page: {
+              media: [
+                {
+                  id: 1535,
+                  coverImage: { large: 'death-note-cover' },
+                  genres: ['Mystery', 'Psychological'],
+                },
+              ],
+            },
+          },
+        }),
+        { status: 200 },
+      ),
+    );
+
+    const result = await service.fetchAnimeMetadataByIds([1535]);
+
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const requestBody = fetch.mock.calls[0][1]?.body;
+    expect(requestBody).toContain('genres');
+    expect(result.get(1535)).toEqual({
+      coverImage: 'death-note-cover',
+      genres: ['Mystery', 'Psychological'],
+    });
+  });
+
+  it('returns empty metadata when the batched AniList lookup fails', async () => {
+    jest.spyOn(globalThis, 'fetch').mockRejectedValueOnce(
+      new Error('AniList unavailable'),
+    );
+
+    await expect(service.fetchAnimeMetadataByIds([1535])).resolves.toEqual(
+      new Map(),
+    );
   });
 });

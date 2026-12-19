@@ -44,6 +44,13 @@ interface TmdbGenreListResponse {
   genres?: Array<{ id: number; name: string }>;
 }
 
+interface TmdbMediaDetailsResponse {
+  title?: string;
+  name?: string;
+  overview?: string | null;
+  genres?: Array<{ name: string }>;
+}
+
 @Injectable()
 export class MoviesService {
   private genreMap: Map<number, string> | null = null;
@@ -200,6 +207,36 @@ export class MoviesService {
           rating: typeof item.vote_average === 'number' ? Number(item.vote_average.toFixed(1)) : null,
         };
       });
+  }
+
+  async getMediaDetails(
+    tmdbId: number,
+    mediaType: 'movie' | 'tv',
+  ): Promise<{ title: string; overview: string; genres: string[] }> {
+    const token = this.getAccessToken();
+    const response = await this.fetchWithRetry(
+      `${TMDB_API_BASE_URL}/${mediaType}/${tmdbId}?language=en-US`,
+      {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: 'application/json',
+        },
+      },
+    );
+    if (!response.ok) {
+      throw new Error(
+        `TMDB ${mediaType} details request failed with status ${response.status}`,
+      );
+    }
+
+    const details = (await response.json()) as TmdbMediaDetailsResponse;
+    return {
+      title: details.title || details.name || `${mediaType} ${tmdbId}`,
+      overview: details.overview?.trim() ?? '',
+      genres: (details.genres ?? [])
+        .map((genre) => genre.name.trim())
+        .filter(Boolean),
+    };
   }
 
   async resolvePlotFromWikidataWikipedia(
