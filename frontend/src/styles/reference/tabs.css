@@ -1,0 +1,765 @@
+/* ========== THEME CLASSES (Change colors once per page) ========== */
+.theme-anime {
+    --accent: #facc15;
+    /* yellow */
+    --accent-2: #7c3aed;
+    /* purple */
+    --bg: #0b0b12;
+    --surface: #15151f;
+    --border: rgba(255, 255, 255, 0.08);
+    --line: var(--border);
+    --text: #f5f5f7;
+    --muted: #9a9aae;
+}
+
+.theme-beyond {
+    --accent: #22d3ee;
+    /* cyan */
+    --accent-2: #2563eb;
+    /* blue */
+    --bg: #080c14;
+    --surface: #111827;
+    --border: rgba(255, 255, 255, 0.08);
+    --line: var(--border);
+    --text: #f5f5f7;
+    --muted: #94a3b8;
+}
+
+.theme-reverse {
+    --accent: #a855f7;
+    /* purple */
+    --accent-2: #84cc16;
+    /* green */
+    --bg: #0c0a14;
+    --surface: #171324;
+    --border: rgba(255, 255, 255, 0.08);
+    --line: var(--border);
+    --text: #f5f5f7;
+    --muted: #a19bb3;
+}
+
+/* Override body background for themed pages */
+body.theme-anime,
+body.theme-beyond,
+body.theme-reverse {
+    background-color: var(--bg);
+    color: var(--text);
+}
+
+/* Keep navbar active underline synced to page accent */
+.theme-anime .navbar__link.active::after,
+.theme-beyond .navbar__link.active::after,
+.theme-reverse .navbar__link.active::after {
+    background-color: var(--accent);
+}
+
+.tab-page {
+    padding: 28px 0 96px;
+}
+
+/* ========== 2. BANNER (Locked same height across all 3 pages) ========== */
+.banner {
+    position: relative;
+    display: flex;
+    align-items: center;
+    height: 300px;
+    /* Fixed height so Anime, Beyond, and Reverse match 100% */
+    border-radius: 24px;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    background: linear-gradient(95deg, var(--bg) 0%, var(--surface) 100%);
+    margin-bottom: 40px;
+    box-shadow: 0 20px 50px -24px color-mix(in srgb, var(--accent) 28%, transparent);
+}
+
+/* Subtle top-to-bottom accent line glow on the right edge */
+.banner::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 24px;
+    pointer-events: none;
+    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--accent) 30%, transparent);
+    z-index: 4;
+}
+
+.banner__content {
+    position: relative;
+    z-index: 3;
+    max-width: 580px;
+    /* Slightly wider so titles stay balanced */
+    padding: 0 48px;
+}
+
+.banner__label {
+    display: inline-block;
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin-bottom: 10px;
+}
+
+.banner__title {
+    font-family: var(--font-display);
+    font-size: clamp(2.6rem, 4.2vw, 3.4rem);
+    line-height: 0.96;
+    letter-spacing: 0.02em;
+    margin-bottom: 12px;
+}
+
+.banner__subtitle {
+    color: var(--muted);
+    font-size: 0.96rem;
+    max-width: 440px;
+    line-height: 1.5;
+}
+
+/* Right-side artwork with a much smoother fade */
+.banner__art {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: 54%;
+    z-index: 2;
+    overflow: hidden;
+    -webkit-mask-image: linear-gradient(to left,
+            black 45%,
+            rgba(0, 0, 0, 0.75) 68%,
+            transparent 100%);
+    mask-image: linear-gradient(to left,
+            black 45%,
+            rgba(0, 0, 0, 0.75) 68%,
+            transparent 100%);
+}
+
+.banner__art img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center 22%;
+    /* Subtle contrast lift so the chalk/sketch lines pop on the dark bg */
+    mix-blend-mode: lighten;
+    opacity: 0.95;
+}
+
+/* ========== 3. SEARCH AREA (Two columns) ========== */
+.search-header {
+    display: grid;
+    grid-template-columns: 1fr 1.1fr;
+    align-items: start;
+    gap: 36px;
+    margin-bottom: 44px;
+}
+
+.search-header__title {
+    font-family: var(--font-display);
+    font-size: clamp(2.6rem, 4.8vw, 3.8rem);
+    line-height: 0.95;
+    letter-spacing: 0.02em;
+    margin-bottom: 10px;
+}
+
+.search-header__desc {
+    color: var(--muted);
+    font-size: 1rem;
+    max-width: 420px;
+}
+
+.search-box {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 14px;
+}
+
+.search-box__input-wrap {
+    position: relative;
+    flex: 1;
+}
+
+.autocomplete-panel {
+    display: none;
+    position: absolute;
+    top: calc(100% + 8px);
+    left: 0;
+    z-index: 30;
+    width: 100%;
+    max-height: 340px;
+    overflow-y: auto;
+    padding: 8px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    box-shadow: 0 16px 36px rgba(0, 0, 0, 0.5);
+}
+
+.autocomplete-panel:not(:empty) {
+    display: block;
+}
+
+.autocomplete-panel .section-title {
+    margin: 4px 8px 8px;
+    color: var(--muted);
+    font-size: 0.72rem;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+}
+
+.autocomplete-panel .search-suggestions {
+    gap: 4px;
+    margin: 0;
+}
+
+.search-suggestion__main {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    gap: 10px;
+}
+
+.search-suggestion__poster {
+    width: 32px;
+    height: 44px;
+    flex: 0 0 32px;
+    object-fit: cover;
+    border-radius: 4px;
+    background: var(--bg);
+}
+
+.search-suggestion__poster--empty {
+    display: grid;
+    place-items: center;
+    color: var(--accent);
+    font-family: var(--font-display);
+    font-size: 1.3rem;
+}
+
+.search-suggestion__title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.search-box__icon {
+    position: absolute;
+    left: 16px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--muted);
+    pointer-events: none;
+}
+
+.search-box__input {
+    width: 100%;
+    height: 50px;
+    padding: 0 16px 0 44px;
+    background-color: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--text);
+    font-size: 0.96rem;
+    outline: none;
+    transition: border-color 0.2s ease;
+}
+
+.search-box__input::placeholder {
+    color: var(--muted);
+}
+
+.search-box__input:focus {
+    border-color: var(--accent);
+}
+
+/* Sharp Search Button (6–8px corners) */
+.search-box__btn {
+    height: 50px;
+    padding: 0 26px;
+    background-color: var(--accent);
+    color: #0b0b12;
+    border: none;
+    border-radius: 7px;
+    font-size: 0.9rem;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    cursor: pointer;
+    transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.search-box__btn:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 8px 24px -4px color-mix(in srgb, var(--accent-2) 75%, transparent);
+}
+
+/* Suggestion Chips */
+.chips {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.chips__label {
+    font-size: 0.8rem;
+    color: var(--muted);
+    margin-right: 4px;
+}
+
+.chip {
+    padding: 6px 13px;
+    border-radius: 999px;
+    background-color: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--text);
+    font-size: 0.8rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: border-color 0.2s ease, color 0.2s ease, background-color 0.2s ease;
+}
+
+.chip:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+}
+
+/* ========== 4. HOW IT WORKS ========== */
+.section-eyebrow {
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 16px;
+}
+
+.steps-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 20px;
+}
+
+.step-card {
+    display: flex;
+    align-items: flex-start;
+    gap: 16px;
+    padding: 24px;
+    background-color: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+}
+
+.step-card__num {
+    flex-shrink: 0;
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    background-color: var(--accent);
+    color: #0b0b12;
+    font-weight: 800;
+    font-size: 0.92rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.step-card__title {
+    font-size: 1rem;
+    font-weight: 700;
+    margin-bottom: 4px;
+}
+
+.step-card__desc {
+    font-size: 0.88rem;
+    color: var(--muted);
+}
+
+/* ========== 5. PICKING AN ANIME & ACTIVE STRIP ========== */
+.pick-strip {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 16px 20px;
+    background-color: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    margin-bottom: 28px;
+}
+
+.pick-strip__text {
+    font-size: 0.95rem;
+    color: var(--muted);
+}
+
+.pick-strip__text strong {
+    color: var(--text);
+}
+
+.pick-strip__change {
+    background: none;
+    border: none;
+    color: var(--accent);
+    font-weight: 700;
+    font-size: 0.9rem;
+    cursor: pointer;
+    margin-left: 6px;
+    text-decoration: underline;
+}
+
+/* ========== 6. RESULT COUNT TOGGLES (6 · 12 · 24) ========== */
+.count-toggles {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.count-toggles__label {
+    font-size: 0.82rem;
+    color: var(--muted);
+    margin-right: 4px;
+}
+
+.count-btn {
+    min-width: 40px;
+    height: 32px;
+    padding: 0 10px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background-color: var(--bg);
+    color: var(--muted);
+    font-size: 0.82rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.18s ease;
+}
+
+.count-btn:hover {
+    border-color: var(--accent);
+    color: var(--text);
+}
+
+.count-btn.active {
+    background-color: var(--accent);
+    border-color: var(--accent);
+    color: #0b0b12;
+}
+
+.search-header__controls {
+    min-width: 0;
+}
+
+.search-box__btn:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+.search-box__select {
+    min-width: 128px;
+    height: 50px;
+    padding: 0 12px;
+    color: var(--text);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+}
+
+.search-box__select:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+.slider-row {
+    margin-top: 14px;
+    color: var(--muted);
+}
+
+.slider-row input[type='range'] {
+    accent-color: var(--accent);
+}
+
+.search-suggestions {
+    max-width: none;
+    margin: 0 0 14px;
+}
+
+.search-suggestion {
+    background: var(--surface);
+}
+
+.search-suggestion:hover,
+.search-suggestion:focus-visible {
+    border-color: var(--accent);
+}
+
+.anime-card {
+    cursor: default;
+}
+
+.anime-card__actions {
+    margin-top: auto;
+}
+
+.anime-card__actions .btn-secondary {
+    width: 100%;
+    justify-content: center;
+}
+
+.status-box {
+    color: var(--muted);
+}
+
+.status-box.error {
+    border-color: color-mix(in srgb, var(--accent) 60%, transparent);
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.mode-tab.active {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #0b0b12;
+}
+
+/* ========== 7. RESULTS GRID (4 / 2 / 1 columns) ========== */
+.results-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 24px;
+}
+
+.anime-card {
+    display: flex;
+    flex-direction: column;
+    background-color: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    overflow: hidden;
+    cursor: pointer;
+    transition: transform 0.22s ease, border-color 0.22s ease, box-shadow 0.22s ease;
+}
+
+.anime-card:hover {
+    transform: translateY(-4px);
+    border-color: var(--accent);
+    box-shadow: 0 14px 32px rgba(0, 0, 0, 0.45);
+}
+
+/* 2:3 Poster */
+.anime-card__poster {
+    position: relative;
+    aspect-ratio: 2 / 3;
+    background: linear-gradient(145deg, var(--accent-2), #1e1b4b);
+    overflow: hidden;
+}
+
+.anime-card__poster img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+/* Fallback box when no poster exists */
+.anime-card__fallback {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: var(--font-display);
+    font-size: 5rem;
+    color: rgba(255, 255, 255, 0.9);
+    background: linear-gradient(145deg, var(--accent-2), #111827);
+}
+
+/* Dark gradient at bottom of poster */
+.anime-card__poster::after {
+    content: "";
+    position: absolute;
+    inset: auto 0 0 0;
+    height: 45%;
+    background: linear-gradient(to top, rgba(11, 11, 18, 0.92), transparent);
+    pointer-events: none;
+}
+
+/* Match Percentage Badge */
+.match-badge {
+    position: absolute;
+    top: 12px;
+    left: 12px;
+    z-index: 2;
+    padding: 5px 10px;
+    border-radius: 6px;
+    font-size: 0.72rem;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.match-badge--high {
+    background-color: var(--accent);
+    color: #0b0b12;
+}
+
+.match-badge--mid {
+    background-color: var(--accent-2);
+    color: #ffffff;
+}
+
+.match-badge--low {
+    background-color: rgba(21, 21, 31, 0.9);
+    color: var(--muted);
+    border: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+.anime-card__body {
+    padding: 14px 16px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+/* Title clamped to 2 lines */
+.anime-card__title {
+    font-size: 1rem;
+    font-weight: 700;
+    line-height: 1.3;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.anime-card__genres {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.genre-tag {
+    font-size: 0.72rem;
+    color: var(--muted);
+    background-color: rgba(255, 255, 255, 0.05);
+    border: 1px solid var(--border);
+    padding: 3px 8px;
+    border-radius: 999px;
+}
+
+/* ========== 8. LOADING, EMPTY & ERROR STATES ========== */
+.skeleton-card {
+    background-color: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    overflow: hidden;
+    animation: pulse 1.4s ease-in-out infinite;
+}
+
+.skeleton-poster {
+    aspect-ratio: 2 / 3;
+    background-color: rgba(255, 255, 255, 0.07);
+}
+
+.skeleton-line {
+    height: 14px;
+    margin: 14px 16px 8px;
+    border-radius: 6px;
+    background-color: rgba(255, 255, 255, 0.08);
+}
+
+.skeleton-line--short {
+    width: 55%;
+    margin: 0 16px 16px;
+}
+
+@keyframes pulse {
+
+    0%,
+    100% {
+        opacity: 1;
+    }
+
+    50% {
+        opacity: 0.45;
+    }
+}
+
+.state-box {
+    text-align: center;
+    padding: 56px 24px;
+    background-color: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+}
+
+.state-box__title {
+    font-family: var(--font-display);
+    font-size: 2rem;
+    letter-spacing: 0.03em;
+    margin-bottom: 8px;
+}
+
+.state-box__desc {
+    color: var(--muted);
+    font-size: 0.96rem;
+    margin-bottom: 22px;
+}
+
+.state-box .chips {
+    justify-content: center;
+}
+
+/* Utility to toggle visible sections */
+.hidden {
+    display: none !important;
+}
+
+/* ========== 9. RESPONSIVE (Tablet & Phone) ========== */
+@media (max-width: 1024px) {
+    .results-grid {
+        grid-template-columns: repeat(2, 1fr);
+    }
+}
+
+@media (max-width: 768px) {
+    .banner {
+        min-height: 210px;
+    }
+
+    .banner__content {
+        padding: 28px 24px;
+        max-width: 72%;
+    }
+
+    .banner__art {
+        width: 44%;
+        opacity: 0.75;
+    }
+
+    .search-header {
+        grid-template-columns: 1fr;
+        gap: 24px;
+    }
+
+    .search-box {
+        flex-wrap: wrap;
+    }
+
+    .search-box__input-wrap {
+        flex-basis: 100%;
+    }
+
+    .search-box__select {
+        flex: 1;
+    }
+
+    .steps-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .results-grid {
+        grid-template-columns: 1fr;
+    }
+}
