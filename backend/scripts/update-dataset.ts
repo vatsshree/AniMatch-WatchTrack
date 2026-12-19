@@ -8,6 +8,8 @@ interface SparqlBinding {
   id: { value: string };
   title: { value: string };
   article: { value: string };
+  genreNames?: { value: string };
+  subjectNames?: { value: string };
 }
 
 interface SparqlResponse {
@@ -17,6 +19,13 @@ interface SparqlResponse {
 }
 
 interface WikipediaQueryResponse {
+  continue?: {
+    continue?: string;
+    clcontinue?: string;
+  };
+  'query-continue'?: {
+    categories?: { clcontinue?: string };
+  };
   query?: {
     normalized?: Array<{ from: string; to: string }>;
     redirects?: Array<{ from: string; to: string }>;
@@ -30,6 +39,76 @@ interface WikipediaQueryResponse {
       }
     >;
   };
+}
+
+const PUBLICATION_SENTENCE =
+  /\b(?:serialized|serialization|published|publication|premiered|broadcast|released|release date|first aired|debuted|magazine|publisher|chapters|volumes|written by|illustrated by)\b/i;
+const PREMISE_SENTENCE =
+  /\b(?:follows|centers on|centres on|revolves around|is set in|takes place|tells the story|story of|plot follows|depicts|focuses on)\b/i;
+const CATEGORY_NOISE =
+  /^(?:Articles|CS1|Webarchive|Commons|Use |All |Pages |Wikipedia|Templates)/i;
+const CATEGORY_PUBLICATION =
+  /\b(?:serializ(?:ed|ation)|publication|published|release date|released in|premiered|broadcast|debut(?:s|ed)?|episodes?|chapters?|volumes?|magazines?|publishers?|production|produced by|directed by|animation studios?|television studios?|soundtracks?|theme songs?)\b/i;
+const CATEGORY_LANGUAGE = /\blanguage\b/i;
+const CATEGORY_YEAR = /\b(?:18|19|20|21)\d{2}s?\b/;
+
+function cleanWikipediaCategories(categories: Array<{ title: string }>): string[] {
+  const cleaned = categories
+    .map((category) => category.title.replace(/^Category:/, '').trim())
+    .filter(
+      (category) =>
+        !CATEGORY_NOISE.test(category) &&
+        !CATEGORY_PUBLICATION.test(category) &&
+        !CATEGORY_LANGUAGE.test(category) &&
+        !CATEGORY_YEAR.test(category),
+    );
+  return [...new Set(cleaned)].slice(0, 8);
+}
+
+function keepExistingCategories(categories: Array<{ title: string }>): string[] {
+  return categories
+    .map((category) => category.title.replace(/^Category:/, '').trim())
+    .filter((category) => !/^(Articles|CS1|Webarchive|Commons|Use |All |Pages )/i.test(category))
+    .slice(0, 8);
+}
+
+function splitWikidataLabels(value?: string): string[] {
+  return value
+    ? [...new Set(value.split('|').map((label) => label.trim()).filter(Boolean))]
+    : [];
+}
+
+function combineThemeLabels(...groups: string[][]): string[] {
+  const seen = new Set<string>();
+  return groups.flat().filter((label) => {
+    const key = label.toLocaleLowerCase();
+    if (!label || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+function prioritizeWikipediaSynopsis(extract: string): string {
+  const sentences = extract
+    .replace(/\s+/g, ' ')
+    .trim()
+    .split(/(?<=[.!?])\s+/)
+    .filter(Boolean);
+  const nonPublication = sentences.filter(
+    (sentence) => !PUBLICATION_SENTENCE.test(sentence),
+  );
+  const premiseStart = nonPublication.findIndex((sentence) =>
+    PREMISE_SENTENCE.test(sentence),
+  );
+  const fallback = extract.replace(/\s+/g, ' ').trim();
+  let prioritized: string;
+  if (premiseStart >= 0) {
+    prioritized = nonPublication.slice(premiseStart).join(' ');
+  } else {
+    prioritized =
+      nonPublication.length > 0 ? nonPublication.join(' ') : sentences.join(' ');
+  }
+  return prioritized.length >= 40 ? prioritized : fallback;
 }
 
 async function runSparql(query: string): Promise<SparqlBinding[]> {
@@ -58,51 +137,96 @@ function extractWikiTitle(articleUrl: string): string | null {
 
 async function fetchWikipediaData(
   titles: string[],
+  kind: 'anime' | 'movies',
 ): Promise<Map<string, { extract: string; categories: string[] }>> {
   const results = new Map<string, { extract: string; categories: string[] }>();
   const batchSize = 20;
 
   for (let i = 0; i < titles.length; i += batchSize) {
     const chunk = titles.slice(i, i + batchSize);
-    const params = new URLSearchParams({
+    const baseParams = new URLSearchParams({
       action: 'query',
       format: 'json',
       prop: 'extracts|categories',
       exintro: 'true',
+      exsentences: '8',
       explaintext: 'true',
       clshow: '!hidden',
       cllimit: '100',
       redirects: '1',
       titles: chunk.join('|'),
     });
-
-    const response = await fetch(`${WIKIPEDIA_API_URL}?${params.toString()}`, {
-      headers: { 'User-Agent': USER_AGENT },
-    });
-
-    if (!response.ok) {
-      throw new Error(`Wikipedia API failed with status ${response.status}`);
-    }
-
-    const data = (await response.json()) as WikipediaQueryResponse;
-    const pages = Object.values(data.query?.pages ?? {});
     const titleToData = new Map<string, { extract: string; categories: string[] }>();
+    const seenContinuations = new Set<string>();
+    let continuation: WikipediaQueryResponse['continue'];
+    let normalized: Array<{ from: string; to: string }> = [];
+    let redirects: Array<{ from: string; to: string }> = [];
 
-    for (const page of pages) {
-      if (page.title && page.extract && !page.missing) {
-        const categories = (page.categories ?? [])
-          .map((c) => c.title.replace(/^Category:/, '').trim())
-          .filter((c) => !/^(Articles|CS1|Webarchive|Commons|Use |All |Pages )/i.test(c))
-          .slice(0, 8);
-        titleToData.set(page.title, {
-          extract: page.extract.replace(/\s+/g, ' ').trim(),
-          categories,
-        });
+    do {
+      const params = new URLSearchParams(baseParams);
+      if (continuation?.continue) {
+        params.set('continue', continuation.continue);
       }
+      if (continuation?.clcontinue) {
+        params.set('clcontinue', continuation.clcontinue);
+      }
+
+      const response = await fetch(`${WIKIPEDIA_API_URL}?${params.toString()}`, {
+        headers: { 'User-Agent': USER_AGENT },
+      });
+
+      if (!response.ok) {
+        throw new Error(`Wikipedia API failed with status ${response.status}`);
+      }
+
+      const data = (await response.json()) as WikipediaQueryResponse;
+      const pages = Object.values(data.query?.pages ?? {});
+      normalized = data.query?.normalized ?? normalized;
+      redirects = data.query?.redirects ?? redirects;
+
+      for (const page of pages) {
+        if (page.title && !page.missing) {
+          const previous = titleToData.get(page.title);
+          titleToData.set(page.title, {
+            extract:
+              previous?.extract ??
+              (page.extract ? prioritizeWikipediaSynopsis(page.extract) : ''),
+            categories: [
+              ...(previous?.categories ?? []),
+              ...(page.categories ?? []).map((category) => category.title),
+            ],
+          });
+        }
+      }
+
+      const nextClcontinue =
+        data.continue?.clcontinue ??
+        data['query-continue']?.categories?.clcontinue;
+      const nextContinue = data.continue?.continue;
+      if (
+        kind !== 'anime' ||
+        !nextClcontinue ||
+        seenContinuations.has(nextClcontinue)
+      ) {
+        break;
+      }
+      seenContinuations.add(nextClcontinue);
+      continuation = {
+        continue: nextContinue,
+        clcontinue: nextClcontinue,
+      };
+    } while (true);
+
+    for (const [title, pageData] of titleToData) {
+      pageData.categories =
+        kind === 'anime'
+          ? cleanWikipediaCategories(pageData.categories.map((category) => ({ title: category })))
+          : keepExistingCategories(pageData.categories.map((category) => ({ title: category })));
+      titleToData.set(title, pageData);
     }
 
-    const normalizedMap = new Map((data.query?.normalized ?? []).map((n) => [n.from, n.to]));
-    const redirectMap = new Map((data.query?.redirects ?? []).map((r) => [r.from, r.to]));
+    const normalizedMap = new Map(normalized.map((entry) => [entry.from, entry.to]));
+    const redirectMap = new Map(redirects.map((entry) => [entry.from, entry.to]));
 
     for (const original of chunk) {
       const norm = normalizedMap.get(original) ?? original;
@@ -126,13 +250,39 @@ export async function fetchWikidataCatalog(
   const sparql =
     kind === 'anime'
       ? `
-SELECT ?id ?title ?article WHERE {
+SELECT ?id ?title ?article
+       (MAX(?selectionScore) AS ?priority)
+       (GROUP_CONCAT(DISTINCT ?genreLabel; separator="|") AS ?genreNames)
+       (GROUP_CONCAT(DISTINCT ?subjectLabel; separator="|") AS ?subjectNames)
+WHERE {
   ?item wdt:P8729 ?id ;
         rdfs:label ?title .
   FILTER(LANG(?title) = "en")
   ?article schema:about ?item ;
            schema:isPartOf <https://en.wikipedia.org/> .
+  OPTIONAL { ?item wikibase:sitelinks ?references . }
+  OPTIONAL { ?item wdt:P580|wdt:P577|wdt:P571 ?releaseDate . }
+  OPTIONAL {
+    ?item wdt:P136 ?genre .
+    ?genre rdfs:label ?genreLabel .
+    FILTER(LANG(?genreLabel) = "en")
+  }
+  OPTIONAL {
+    ?item wdt:P921 ?subject .
+    ?subject rdfs:label ?subjectLabel .
+    FILTER(LANG(?subjectLabel) = "en")
+  }
+  OPTIONAL {
+    ?item wdt:P31 ?tvType .
+    FILTER(?tvType = wd:Q5398426)
+  }
+  BIND(COALESCE(?references, 0) AS ?referenceCount)
+  BIND(COALESCE(YEAR(?releaseDate), 1980) AS ?releaseYear)
+  BIND(IF(BOUND(?tvType), 80, 0) AS ?tvSeriesScore)
+  BIND(?referenceCount + ?tvSeriesScore + IF(?releaseYear > 1980, (?releaseYear - 1980) * 2, 0) AS ?selectionScore)
 }
+GROUP BY ?id ?title ?article
+ORDER BY DESC(?priority) DESC(?id)
 LIMIT ${fetchLimit}
 `
       : `
@@ -152,19 +302,38 @@ LIMIT ${fetchLimit}
     id: number;
     title: string;
     wikiTitle: string;
+    genres: string[];
+    subjects: string[];
   }> = [];
+  const seenIds = new Set<number>();
 
   for (const row of bindings) {
     const numericId = Number(row.id?.value);
     const title = row.title?.value?.trim();
     const wikiTitle = extractWikiTitle(row.article?.value ?? '');
-    if (!Number.isInteger(numericId) || numericId <= 0 || !title || !wikiTitle) {
+    if (
+      !Number.isInteger(numericId) ||
+      numericId <= 0 ||
+      !title ||
+      !wikiTitle ||
+      seenIds.has(numericId)
+    ) {
       continue;
     }
-    candidates.push({ id: numericId, title, wikiTitle });
+    seenIds.add(numericId);
+    candidates.push({
+      id: numericId,
+      title,
+      wikiTitle,
+      genres: splitWikidataLabels(row.genreNames?.value),
+      subjects: splitWikidataLabels(row.subjectNames?.value),
+    });
   }
 
-  const wikiData = await fetchWikipediaData(candidates.map((c) => c.wikiTitle));
+  const wikiData = await fetchWikipediaData(
+    candidates.map((candidate) => candidate.wikiTitle),
+    kind,
+  );
   const records: CatalogInputRecord[] = [];
 
   for (const c of candidates) {
@@ -172,14 +341,26 @@ LIMIT ${fetchLimit}
     if (!info || info.extract.length < 40) {
       continue;
     }
-    records.push({
+    const genres =
+      kind === 'anime'
+        ? combineThemeLabels(c.genres, info.categories)
+        : info.categories;
+    const themeLabels =
+      kind === 'anime'
+        ? combineThemeLabels(c.genres, c.subjects, info.categories)
+        : info.categories;
+    const record: CatalogInputRecord = {
       source: 'wikidata-wikipedia',
       id: c.id,
       title: c.title,
       synopsis: info.extract,
-      genres: info.categories,
-      themeText: info.categories.length > 0 ? info.categories.join(', ') : undefined,
-    });
+      genres,
+      themeText: themeLabels.length > 0 ? themeLabels.join(', ') : undefined,
+    };
+    if (kind === 'anime' && c.subjects.length > 0) {
+      record.tags = c.subjects;
+    }
+    records.push(record);
     if (limit && records.length >= limit) {
       break;
     }

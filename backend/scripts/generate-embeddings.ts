@@ -229,8 +229,8 @@ async function syncCatalog<T extends AnimeRecord | MovieRecord>(params: {
 async function main() {
   loadEnvFile();
   const limit = parseLimitArg();
+  const animeOnly = process.argv.includes('--anime-only');
   const animeFile = getArgValue('--anime-file');
-  const moviesFile = getArgValue('--movies-file');
   const model = process.env.CLOUDFLARE_EMBEDDING_MODEL || DEFAULT_CLOUDFLARE_MODEL;
 
   const storage = new StorageService();
@@ -239,12 +239,17 @@ async function main() {
   const rawAnime = animeFile
     ? loadInputFile(animeFile)
     : await fetchWikidataCatalog('anime', limit);
-  const rawMovies = moviesFile
-    ? loadInputFile(moviesFile)
-    : await fetchWikidataCatalog('movies', limit);
-
   const animeFiltered = deduplicateAndValidate(rawAnime, limit);
-  const moviesFiltered = deduplicateAndValidate(rawMovies, limit);
+  let moviesFiltered:
+    | ReturnType<typeof deduplicateAndValidate>
+    | undefined;
+  if (!animeOnly) {
+    const moviesFile = getArgValue('--movies-file');
+    const rawMovies = moviesFile
+      ? loadInputFile(moviesFile)
+      : await fetchWikidataCatalog('movies', limit);
+    moviesFiltered = deduplicateAndValidate(rawMovies, limit);
+  }
 
   console.log(`Syncing anime catalog (${animeFiltered.valid.length} valid, ${animeFiltered.skipped} skipped)...`);
   const animeStats = await syncCatalog<AnimeRecord>({
@@ -272,33 +277,48 @@ async function main() {
     }),
   });
 
-  console.log(`Syncing movies catalog (${moviesFiltered.valid.length} valid, ${moviesFiltered.skipped} skipped)...`);
-  const movieStats = await syncCatalog<MovieRecord>({
-    type: 'movies',
-    inputs: moviesFiltered.valid,
-    skippedRecords: moviesFiltered.skipped,
-    model,
-    storage,
-    embeddings,
-    mapRecord: (input, synopsisRow, synopsisHash, themeRow, themeHash) => ({
-      id: input.id,
-      source: input.source,
-      title: input.title,
-      overview: input.synopsis,
-      genres: input.genres ?? [],
-      posterPath: input.posterPath ?? null,
-      rating: input.rating ?? null,
-      themeText: input.themeText,
-      synopsisRow,
-      themeRow,
-      synopsisHash,
-      themeHash,
-    }),
-  });
+  let movieStats: SyncStats | undefined;
+  if (moviesFiltered) {
+    console.log(`Syncing movies catalog (${moviesFiltered.valid.length} valid, ${moviesFiltered.skipped} skipped)...`);
+    movieStats = await syncCatalog<MovieRecord>({
+      type: 'movies',
+      inputs: moviesFiltered.valid,
+      skippedRecords: moviesFiltered.skipped,
+      model,
+      storage,
+      embeddings,
+      mapRecord: (input, synopsisRow, synopsisHash, themeRow, themeHash) => ({
+        id: input.id,
+        source: input.source,
+        title: input.title,
+        overview: input.synopsis,
+        genres: input.genres ?? [],
+        posterPath: input.posterPath ?? null,
+        rating: input.rating ?? null,
+        themeText: input.themeText,
+        synopsisRow,
+        themeRow,
+        synopsisHash,
+        themeHash,
+      }),
+    });
+  }
 
   console.log('\n=== Catalog Sync Summary ===');
   console.log('Anime :', animeStats);
-  console.log('Movies:', movieStats);
+  const synopsisCoverage = animeFiltered.valid.filter((input) =>
+    input.synopsis.trim(),
+  ).length;
+  const themeCoverage = animeFiltered.valid.filter((input) =>
+    input.themeText?.trim(),
+  ).length;
+  console.log(
+    `Anime synopsis coverage: ${synopsisCoverage}/${animeStats.afterCount}`,
+  );
+  console.log(`Anime theme coverage: ${themeCoverage}/${animeStats.afterCount}`);
+  if (movieStats) {
+    console.log('Movies:', movieStats);
+  }
 }
 
 main().catch((err) => {

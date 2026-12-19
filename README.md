@@ -117,8 +117,8 @@ The frontend uses hash-based routes:
 
 1. The frontend calls `GET /api/anime/search`; the backend searches AniList.
 2. The selected AniList ID is sent to `GET /api/recommendations/anime`.
-3. If the anime has compatible saved vectors, the backend reuses them. Otherwise it fetches that exact title's metadata, resolves usable text where possible, and embeds only the selected anime.
-4. The selected anime is ranked against the saved anime candidate catalog.
+3. The backend fetches live AniList metadata for the exact selected ID, even when saved vectors exist. It embeds the cleaned synopsis and genres/tags as themes. If the description is missing, it tries Wikipedia. If live lookup or embedding fails, an available saved vector is used as a fallback.
+4. The selected anime is ranked against the saved anime candidate catalog. Batched AniList lookups provide current genres and missing posters for recommendations, with catalog metadata as a fallback.
 5. Explore Videos calls `GET /api/youtube/explore`, which uses YouTube search and returns paginated, embeddable videos.
 
 ### Beyond Anime
@@ -131,8 +131,8 @@ The frontend uses hash-based routes:
 ### Reverse Discovery
 
 1. Movie/TV search calls `GET /api/movies/search`, backed by TMDB.
-2. Selecting a result sends its TMDB ID to `GET /api/recommendations/reverse`. The backend reuses a saved movie vector when available; otherwise it attempts to resolve plot text through Wikidata/Wikipedia and embeds that text.
-3. The source is ranked against the saved anime candidate catalog.
+2. Selecting a result sends its TMDB ID and media type to `GET /api/recommendations/reverse`. The backend fetches current TMDB details and embeds its overview and genre names. If TMDB has no overview, it falls back to Wikidata/Wikipedia text and uses themes when available.
+3. The input is ranked against the saved anime candidate catalog. Reverse Discovery does not use the saved movie embedding catalog.
 4. Free-text mode sends the topic directly and does not require TMDB or a Wikipedia lookup.
 5. Anime recommendations can use the same Explore Videos action as Anime Match.
 
@@ -213,8 +213,8 @@ The saved catalogs are files. Ensure they are shipped with the backend; do not a
 ## Notes and limitations
 
 - Recommendations are limited to candidates present in the saved catalog; AniList search is used to find the input anime, not to dynamically fetch every recommendation candidate.
-- An unindexed anime can still be used as the input when the backend can resolve enough metadata/text and its embedding provider is configured.
-- Movie-based Reverse Discovery may fail when Wikidata cannot confidently cross-reference the TMDB item to Wikipedia. Free-text topic mode is an alternative.
+- An unindexed anime can be used as input when AniList provides usable metadata and the embedding provider is configured. Indexed anime can fall back to their saved vectors if live resolution or embedding fails.
+- Movie-based Reverse Discovery may need Wikidata/Wikipedia when TMDB has no overview. Free-text topic mode remains available when no usable movie description or themes can be resolved.
 - YouTube availability depends on API credentials, quota, and embeddability of returned videos.
 - Beyond Anime semantic reranking depends on Cloudflare Workers AI; the backend can fall back to keyword ranking.
 - No user accounts or database are required by the current application.

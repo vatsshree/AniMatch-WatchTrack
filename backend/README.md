@@ -27,10 +27,10 @@ AniMatch backend uses NestJS to search anime and movies, generate recommendation
 
 ### Recommendation input flow
 
-- Anime recommendations use the saved anime vectors when the selected AniList ID is indexed and the catalog model is compatible.
-- For an unindexed anime, the backend looks up that exact AniList ID, prefers a Wikidata-linked Wikipedia introduction, and falls back to AniList synopsis or themes. It embeds only that selected input and does not modify the saved catalog.
+- Anime recommendations first fetch live metadata for the exact AniList ID, including indexed titles. The cleaned AniList description is embedded as the synopsis, and genres plus tags are embedded as themes. If the description is missing, Wikidata-linked Wikipedia text is a fallback. If live lookup or embedding fails, an indexed title falls back to its saved vectors. On-demand embeddings never modify the saved catalog.
+- Batched AniList metadata lookup fills missing recommendation posters and supplies current genres for Anime Match and Reverse Discovery, with saved metadata retained as a fallback if AniList is unavailable.
 - Beyond Anime uses the same anime input path and ranks against the saved movie candidate catalog.
-- Reverse Discovery loads the movie catalog only when checking for a saved movie vector. A movie without a saved vector is resolved and embedded on demand; free-text topics do not require movie catalog files.
+- Reverse Discovery fetches the selected movie or TV details directly from TMDB and embeds the current overview and genre names. If TMDB has no overview, it falls back to Wikidata/Wikipedia text and uses available themes. It ranks against the saved anime catalog and does not load or depend on the saved movie catalog. Free-text topics remain independent of movie catalog files.
 
 Catalog JSON and binary vectors are published as versioned pairs. A small manifest switches to the new pair only after both files are written, so an interrupted refresh leaves the previous pair active. Existing `anime.json`/binary and `movies.json`/binary pairs are read when no versioned manifest exists.
 
