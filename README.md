@@ -4,6 +4,9 @@ AniMatch helps you discover anime with similar stories and themes, find real-wor
 
 The project is a TypeScript application with a Vite frontend and a NestJS backend. It uses AniList for anime metadata, TMDB for movie and TV search, YouTube Data API for videos, and Cloudflare Workers AI for text embeddings.
 
+Try it out:
+https://ani-match-watch-track.vercel.app/
+
 ## Features
 
 - **Anime Match:** Search AniList, choose an anime, and get similar titles ranked against the saved anime catalog. Explore YouTube videos for a recommendation when you want.
