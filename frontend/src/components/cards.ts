@@ -64,7 +64,7 @@ export function attachAutocomplete<T extends SearchableResult>(
     const currentRequestId = ++requestId;
     if (timer) clearTimeout(timer);
 
-    if (query.length < 2) {
+    if (query.length < 3) {
       onResults([], query);
       return;
     }
@@ -77,7 +77,7 @@ export function attachAutocomplete<T extends SearchableResult>(
         .catch((error: unknown) => {
           if (currentRequestId === requestId) onResults([], query, error);
         });
-    }, 300);
+    }, 500);
   };
 
   input.addEventListener('input', handleInput);
